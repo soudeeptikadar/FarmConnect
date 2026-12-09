@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { useFarmConnect } from '../context/FarmConnectContext';
 import { AppRoute, UserRole } from '../types/farmconnect';
+import { apiFetch, AuthResponse, OtpResponse } from '../lib/api';
 
 interface RoleConfig {
   dest: AppRoute;
@@ -52,7 +53,7 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
 };
 
 export const LoginPage: React.FC = () => {
-  const { queryParams, navigate, isHindi, toggleLanguage, setCurrentRole, updateProfile, showToast } =
+  const { queryParams, navigate, isHindi, toggleLanguage, setCurrentRole, authenticate, updateProfile, showToast } =
     useFarmConnect();
 
   const paramRole = queryParams.get('role') as UserRole | null;
@@ -64,6 +65,7 @@ export const LoginPage: React.FC = () => {
   const [orgLoc, setOrgLoc] = useState('');
   const [mobile, setMobile] = useState('9826044120');
   const [otp, setOtp] = useState('4829');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const r = queryParams.get('role') as UserRole | null;
@@ -80,16 +82,28 @@ export const LoginPage: React.FC = () => {
     showToast(nextHindi ? 'भाषा हिन्दी में बदली गई' : 'Language switched to English');
   };
 
-  const handleSendOtp = () => {
+  const handleSendOtp = async () => {
     const clean = mobile.trim();
     if (!/^\d{10}$/.test(clean)) {
       showToast('Please enter a valid 10-digit mobile number');
       return;
     }
-    showToast(`OTP sent to +91 ${clean} (Demo: 4829)`);
+    setBusy(true);
+    try {
+      const response = await apiFetch<OtpResponse>('/auth/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ phone: clean }),
+      });
+      if (response.devOtp) setOtp(response.devOtp);
+      showToast(response.devOtp ? `Demo OTP for +91 ${clean}: ${response.devOtp}` : response.message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not request an OTP.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanMobile = mobile.trim();
     const cleanOtp = otp.trim();
@@ -101,23 +115,43 @@ export const LoginPage: React.FC = () => {
       showToast('Enter the 4-digit OTP');
       return;
     }
-    if (authMode === 'register' && fullName.trim()) {
-      updateProfile({
-        fullName: fullName.trim(),
-        phone: `+91 ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}`,
-        ...(selectedRole === 'farmer' && orgLoc.trim()
-          ? { village: orgLoc.split(',')[0].trim(), district: orgLoc.trim() }
-          : {}),
-        ...(selectedRole === 'buyer' && orgLoc.trim()
-          ? { businessName: orgLoc.trim() }
-          : {}),
+    setBusy(true);
+    try {
+      const response = await apiFetch<AuthResponse>('/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          phone: cleanMobile,
+          otp: cleanOtp,
+          role: selectedRole,
+          full_name: authMode === 'register' ? fullName.trim() : '',
+          org_location: authMode === 'register' ? orgLoc.trim() : '',
+        }),
       });
+      if (authMode === 'register') {
+        updateProfile({
+          ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
+          phone: `+91 ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}`,
+          ...(selectedRole === 'farmer' && orgLoc.trim()
+            ? { village: orgLoc.split(',')[0].trim(), district: orgLoc.trim() }
+            : {}),
+          ...(selectedRole === 'buyer' && orgLoc.trim()
+            ? { businessName: orgLoc.trim() }
+            : {}),
+        });
+      } else {
+        updateProfile({
+          phone: response.user.phone,
+          ...(response.user.fullName ? { fullName: response.user.fullName } : {}),
+        });
+      }
+      authenticate(response.accessToken, selectedRole);
+      showToast(cfg.redirectMsg);
+      window.setTimeout(() => navigate(cfg.dest), 350);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not sign in.');
+    } finally {
+      setBusy(false);
     }
-    setCurrentRole(selectedRole);
-    showToast(cfg.redirectMsg);
-    window.setTimeout(() => {
-      navigate(cfg.dest);
-    }, 350);
   };
 
   const handlePortalJump = (role: UserRole) => {
@@ -390,6 +424,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleSendOtp}
+                  disabled={busy}
                   className="min-h-[48px] px-5 rounded-md border border-light-primary text-light-primary hover:bg-light-secondary-container text-label-md font-semibold shrink-0 cursor-pointer whitespace-nowrap"
                 >
                   Send OTP
@@ -420,6 +455,7 @@ export const LoginPage: React.FC = () => {
             {/* Primary Submit CTA */}
             <button
               type="submit"
+              disabled={busy}
               className="min-h-[56px] w-full mt-1 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary hover:bg-forest-green/90 active:scale-[0.99] transition-all font-headline text-label-lg font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>{authMode === 'register' ? cfg.registerCta : cfg.signinCta}</span>

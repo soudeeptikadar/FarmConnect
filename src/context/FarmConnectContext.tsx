@@ -19,6 +19,7 @@ import {
   UserProfile,
   UserRole,
 } from '../types/farmconnect';
+import { apiFetch } from '../lib/api';
 
 interface NewListingInput {
   crop: CropName;
@@ -50,6 +51,9 @@ interface FarmConnectContextValue {
   toggleLanguage: () => void;
   currentRole: UserRole;
   setCurrentRole: (role: UserRole) => void;
+  authenticate: (token: string, role: UserRole) => void;
+  signOut: () => void;
+  isAuthenticated: boolean;
   listings: CropListing[];
   farmerListings: CropListing[];
   addCropListing: (input: NewListingInput) => void;
@@ -96,6 +100,7 @@ interface PersistedState {
   buyerRequests: BuyerRequest[];
   orders: DemandOrder[];
   profile: UserProfile;
+  transactions: PayoutTransaction[];
 }
 
 function loadPersistedState(): Partial<PersistedState> {
@@ -125,7 +130,9 @@ export const FarmConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
   const [orders, setOrders] = useState<DemandOrder[]>(initial.orders ?? INITIAL_ORDERS);
   const [profile, setProfile] = useState<UserProfile>(initial.profile ?? INITIAL_PROFILE);
-  const [transactions] = useState<PayoutTransaction[]>(INITIAL_TRANSACTIONS);
+  const [transactions, setTransactions] = useState<PayoutTransaction[]>(initial.transactions ?? INITIAL_TRANSACTIONS);
+  const [authToken, setAuthToken] = useState<string | null>(() => localStorage.getItem('farmconnect_access_token'));
+  const [apiHydrated, setApiHydrated] = useState(() => !localStorage.getItem('farmconnect_access_token'));
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -147,16 +154,96 @@ export const FarmConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
         buyerRequests,
         orders,
         profile,
+        transactions,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors
     }
-  }, [language, currentRole, listings, buyerRequests, orders, profile]);
+  }, [language, currentRole, listings, buyerRequests, orders, profile, transactions]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  const authenticate = useCallback((token: string, role: UserRole) => {
+    localStorage.setItem('farmconnect_access_token', token);
+    setCurrentRole(role);
+    setAuthToken(token);
+  }, []);
+
+  const signOut = useCallback(() => {
+    localStorage.removeItem('farmconnect_access_token');
+    setAuthToken(null);
+  }, []);
+
+  useEffect(() => {
+    if (!authToken) {
+      setApiHydrated(true);
+      return;
+    }
+
+    let cancelled = false;
+    setApiHydrated(false);
+    apiFetch<{ initialized: boolean; state: Partial<PersistedState> | null }>('/state', {}, authToken)
+      .then(async (response) => {
+        if (cancelled) return;
+        if (!response.initialized || !response.state) {
+          const starterState: PersistedState = {
+            language,
+            currentRole,
+            listings,
+            buyerRequests,
+            orders,
+            profile,
+            transactions,
+          };
+          await apiFetch('/state', { method: 'PUT', body: JSON.stringify(starterState) }, authToken);
+          return;
+        }
+        const saved = response.state;
+        if (saved.language) setLanguageState(saved.language);
+        if (saved.currentRole) setCurrentRole(saved.currentRole);
+        if (saved.listings) setListings(saved.listings);
+        if (saved.buyerRequests) setBuyerRequests(saved.buyerRequests);
+        if (saved.orders) setOrders(saved.orders);
+        if (saved.profile) setProfile(saved.profile);
+        if (saved.transactions) setTransactions(saved.transactions);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) showToast(error instanceof Error ? error.message : 'Could not load saved account data.');
+      })
+      .finally(() => {
+        if (!cancelled) setApiHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken]);
+
+  useEffect(() => {
+    if (!authToken || !apiHydrated) return;
+    const snapshot: PersistedState = {
+      language,
+      currentRole,
+      listings,
+      buyerRequests,
+      orders,
+      profile,
+      transactions,
+    };
+    const timer = window.setTimeout(() => {
+      apiFetch('/state', { method: 'PUT', body: JSON.stringify(snapshot) }, authToken).catch((error: unknown) => {
+        if (error && typeof error === 'object' && 'status' in error && error.status === 401) {
+          signOut();
+          showToast('Your session expired. Please sign in again.');
+          return;
+        }
+        showToast(error instanceof Error ? error.message : 'Could not save changes to the backend.');
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [authToken, apiHydrated, language, currentRole, listings, buyerRequests, orders, profile, transactions]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -405,6 +492,9 @@ export const FarmConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
         toggleLanguage,
         currentRole,
         setCurrentRole,
+        authenticate,
+        signOut,
+        isAuthenticated: Boolean(authToken),
         listings,
         farmerListings,
         addCropListing,

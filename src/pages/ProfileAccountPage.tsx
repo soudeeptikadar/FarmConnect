@@ -15,6 +15,7 @@ export const ProfileAccountPage: React.FC = () => {
     updateProfile,
     revokeDevice,
     transactions,
+    signOut,
     showToast,
   } = useFarmConnect();
 
@@ -779,6 +780,7 @@ export const ProfileAccountPage: React.FC = () => {
                         body: 'You will need your mobile OTP to sign back in on this device.',
                         danger: false,
                         onConfirm: () => {
+                          signOut();
                           showToast('Signed out safely from this session');
                           window.setTimeout(() => navigate('/login'), 450);
                         },
