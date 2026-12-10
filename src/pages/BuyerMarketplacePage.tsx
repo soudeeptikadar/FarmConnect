@@ -314,13 +314,13 @@ export const BuyerMarketplacePage: React.FC = () => {
           </div>
 
           {filteredListings.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
               {filteredListings.map((item) => (
                 <article
                   key={item.id}
-                  className="bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-lg overflow-hidden shadow-[0_2px_8px_rgba(32,40,32,0.05)] flex flex-col h-full"
+                  className="fc-market-card bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-lg overflow-hidden shadow-[0_2px_8px_rgba(32,40,32,0.05)] flex flex-col h-full"
                 >
-                  <div className="relative h-48 bg-light-surface-container">
+                  <div className="fc-market-card__photo relative h-48 bg-light-surface-container">
                     <SafeImage
                       src={item.imageUrl}
                       alt={item.crop}
@@ -341,7 +341,7 @@ export const BuyerMarketplacePage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <header className="p-4 pb-2 flex items-start justify-between gap-3">
+                  <header className="fc-market-card__heading p-4 pb-2 flex items-start justify-between gap-3">
                     <div>
                       <h3 className="font-headline text-title-lg text-light-on-surface">
                         {item.crop}
