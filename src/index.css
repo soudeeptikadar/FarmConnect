@@ -520,7 +520,7 @@
   transform-origin: left;
   border-radius: inherit;
   background: #f2c38c;
-  animation: farm-opening-progress 2.5s linear forwards;
+  animation: farm-opening-progress 3.2s linear forwards;
 }
 
 .farm-opening__skip {
@@ -1019,6 +1019,8 @@
 .fc-match-card__body > strong small { color: #778379; font-size: 11px; font-weight: 500; }
 .fc-match-card__reasons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
 .fc-match-card__reasons span { padding: 4px 7px; border-radius: 999px; background: #eff4ec; color: #56765b; font-size: 9px; font-weight: 650; }
+.fc-match-card__limitation { display: block; margin-top: 8px; color: #8b6a45; font-size: 10px; line-height: 1.45; }
+.fc-request-match__availability { display: block; margin-top: 7px; color: #56765b; font-size: 10px; font-weight: 650; }
 
 .fc-match-card__body > button,
 .fc-request-match__action,

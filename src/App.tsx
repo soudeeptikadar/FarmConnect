@@ -1,5 +1,4 @@
-import React from 'react';
-import { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import openingField from './assets/images/opening-field.jpg';
 import { FarmConnectProvider, useFarmConnect } from './context/FarmConnectContext';
 import { BuyerMarketplacePage } from './pages/BuyerMarketplacePage';
@@ -51,36 +50,60 @@ const AppRouter: React.FC = () => {
 
 const OpeningAnimation: React.FC<{ onFinish: () => void }> = ({ onFinish }) => {
   const [leaving, setLeaving] = useState(false);
+  const skipRef = useRef<HTMLButtonElement>(null);
+  const finishedRef = useRef(false);
+
+  const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    setLeaving(true);
+    window.setTimeout(onFinish, 650);
+  }, [onFinish]);
 
   useEffect(() => {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const leaveTimer = window.setTimeout(() => setLeaving(true), reducedMotion ? 450 : 2500);
-    const finishTimer = window.setTimeout(onFinish, reducedMotion ? 550 : 3150);
-    return () => {
-      window.clearTimeout(leaveTimer);
-      window.clearTimeout(finishTimer);
+    if (reducedMotion) {
+      onFinish();
+      return undefined;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const timer = window.setTimeout(finish, 3250);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') finish();
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        skipRef.current?.focus();
+      }
     };
-  }, [onFinish]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [finish, onFinish]);
 
   return (
-    <div className={`farm-opening${leaving ? ' is-leaving' : ''}`} role="dialog" aria-label="FarmConnect welcome" aria-modal="true">
+    <div className={`farm-opening${leaving ? ' is-leaving' : ''}`} role="dialog" aria-labelledby="farm-opening-title" aria-modal="true">
       <img className="farm-opening__image" src={openingField} alt="Sunrise over a green crop field" />
       <div className="farm-opening__shade" />
       <div className="farm-opening__content">
         <div className="farm-opening__brand"><span aria-hidden="true">✳</span> FarmConnect</div>
         <p className="farm-opening__eyebrow">FROM THE FIELD TO YOUR TABLE</p>
-        <h1>Growing together.</h1>
+        <h1 id="farm-opening-title">Growing together.</h1>
         <p className="farm-opening__caption">A marketplace rooted in the people who grow.</p>
         <div className="farm-opening__progress" aria-hidden="true"><span /></div>
       </div>
-      <button className="farm-opening__skip" type="button" onClick={onFinish}>Skip intro <span aria-hidden="true">↗</span></button>
+      <button ref={skipRef} className="farm-opening__skip" type="button" autoFocus onClick={finish}>Skip intro <span aria-hidden="true">↗</span></button>
     </div>
   );
 };
 
 export default function App() {
   const [showOpening, setShowOpening] = useState(true);
-  const finishOpening = React.useCallback(() => setShowOpening(false), []);
+  const finishOpening = useCallback(() => setShowOpening(false), []);
 
   return (
     <FarmConnectProvider>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import heroHarvest from '../assets/images/hero-harvest.png';
 import heroMarketplace from '../assets/images/hero-marketplace.png';
 import heroFarmland from '../assets/images/hero-farmland.png';
@@ -6,6 +6,7 @@ import { LandingGeminiAssistant } from '../components/LandingGeminiAssistant';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { SafeImage } from '../components/SafeImage';
 import { useFarmConnect } from '../context/FarmConnectContext';
+import { rankBuyerListings, rankFarmerRequests } from '../lib/recommendations';
 
 type HeroCopy = { en: string; hi: string };
 type HeroAction = { label: HeroCopy; path: '/marketplace' | '/login'; role?: 'farmer' | 'buyer' };
@@ -25,7 +26,7 @@ type HeroSlide = {
 
 const HERO_SLIDES: HeroSlide[] = [
   {
-    image: heroHarvest,
+    image: heroFarmland,
     kicker: { en: 'A MARKETPLACE THAT STARTS AT THE SOURCE', hi: 'खेत से शुरू होने वाला बाज़ार' },
     title: { en: 'Good food begins', hi: 'अच्छी उपज की शुरुआत' },
     accent: { en: 'closer to the farm.', hi: 'खेत के करीब से।' },
@@ -65,7 +66,7 @@ const HERO_SLIDES: HeroSlide[] = [
     secondary: { label: { en: 'Browse the marketplace', hi: 'बाज़ार देखें' }, path: '/marketplace' },
   },
   {
-    image: heroFarmland,
+    image: heroHarvest,
     kicker: { en: 'MAKE THE CONNECTION THAT FITS', hi: 'सही ज़रूरत से जुड़ें' },
     title: { en: 'Find the right', hi: 'अपनी उपज के लिए' },
     accent: { en: 'market for your crop.', hi: 'सही बाज़ार खोजें।' },
@@ -87,7 +88,7 @@ const HERO_SLIDES: HeroSlide[] = [
 ];
 
 export const LandingPage: React.FC = () => {
-  const { navigate, isHindi, toggleLanguage, showToast, listings, buyerRequests, currentRole, profile } = useFarmConnect();
+  const { navigate, isHindi, toggleLanguage, showToast, listings, buyerRequests, orders, currentRole, profile } = useFarmConnect();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [journeyTab, setJourneyTab] = useState<'farmer' | 'buyer'>('farmer');
   const [activeHero, setActiveHero] = useState(0);
@@ -95,57 +96,8 @@ export const LandingPage: React.FC = () => {
   const [heroFocused, setHeroFocused] = useState(false);
   const heroSlide = HERO_SLIDES[activeHero];
   const featuredListings = listings.slice(0, 4);
-  const buyerRecommendations = useMemo(() => {
-    const preferredCrops = profile.primaryCrops;
-    const preferredLocations = profile.deliveryLocations
-      .split(/[,;]/)
-      .map((location) => location.trim().toLowerCase())
-      .filter(Boolean);
-
-    return listings
-      .map((listing) => {
-        const reasons: string[] = [];
-        const cropMatch = preferredCrops.includes(listing.crop);
-        const baseLocation = listing.location.split(',')[0].trim().toLowerCase();
-        const locationMatch = preferredLocations.some(
-          (location) => location.includes(baseLocation) || baseLocation.includes(location),
-        );
-        const priceMatch = listing.pricePerQtl <= listing.mandiPricePerQtl;
-        let score = 50;
-        if (cropMatch) { score += 25; reasons.push(isHindi ? 'आपकी पसंद की फसल' : 'Preferred crop'); }
-        if (locationMatch) { score += 10; reasons.push(isHindi ? 'आपके पसंदीदा बाज़ार के पास' : 'Preferred delivery market'); }
-        if (priceMatch) { score += 10; reasons.push(isHindi ? 'मंडी बेंचमार्क से कम' : 'Below mandi benchmark'); }
-        if (listing.grade === 'Grade A+' || listing.grade === 'Grade A') {
-          score += 5;
-          reasons.push(isHindi ? 'उच्च गुणवत्ता ग्रेड' : 'High quality grade');
-        }
-        return { listing, score: Math.min(score, 100), reasons };
-      })
-      .sort((left, right) => right.score - left.score)
-      .slice(0, 3);
-  }, [listings, profile.primaryCrops, profile.deliveryLocations, isHindi]);
-
-  const farmerRecommendations = useMemo(() => {
-    const preferredCrops = profile.primaryCrops;
-    const preferredMarkets = profile.deliveryLocations.toLowerCase();
-    return buyerRequests
-      .filter((request) => request.status === 'open')
-      .map((request) => {
-        const reasons: string[] = [];
-        const cropMatch = preferredCrops.includes(request.crop);
-        const marketMatch = preferredMarkets.includes(request.city.toLowerCase());
-        const ownedListing = listings.find((listing) => listing.crop === request.crop && listing.isOwnedByCurrentFarmer);
-        const priceMatch = Boolean(ownedListing && request.pricePerQtl >= ownedListing.pricePerQtl);
-        let score = 45;
-        if (cropMatch) { score += 30; reasons.push(isHindi ? 'आपकी फसल से मेल' : 'Crop you grow'); }
-        if (marketMatch) { score += 10; reasons.push(isHindi ? 'आपके बाज़ार के पास' : 'Preferred market'); }
-        if (priceMatch) { score += 10; reasons.push(isHindi ? 'खरीदार का लक्ष्य मूल्य अच्छा' : 'Buyer target meets your price'); }
-        if (request.quantityQtl >= 50) score += 5;
-        return { request, score: Math.min(score, 100), reasons };
-      })
-      .sort((left, right) => right.score - left.score)
-      .slice(0, 3);
-  }, [buyerRequests, listings, profile.primaryCrops, profile.deliveryLocations, isHindi]);
+  const buyerRecommendations = rankBuyerListings(listings, orders, profile, isHindi);
+  const farmerRecommendations = rankFarmerRequests(buyerRequests, listings, profile, isHindi);
   const assistantContext = currentRole === 'buyer'
     ? `Recommended listings: ${buyerRecommendations.map(({ listing, score }) => `${listing.crop} from ${listing.location}, ₹${listing.pricePerQtl}/qtl, ${score}% match`).join('; ')}`
     : `Open buyer requests: ${farmerRecommendations.map(({ request, score }) => `${request.crop}, ${request.quantityQtl} qtl in ${request.city}, buyer target ₹${request.pricePerQtl}/qtl, ${score}% match`).join('; ')}`;
@@ -442,7 +394,7 @@ export const LandingPage: React.FC = () => {
 
           {currentRole === 'buyer' ? (
             <div className="fc-recommendations__grid">
-              {buyerRecommendations.map(({ listing, score, reasons }) => (
+              {buyerRecommendations.map(({ listing, score, reasons, limitations }) => (
                 <article className="fc-match-card" key={listing.id}>
                   <div className="fc-match-card__photo">
                     <SafeImage src={listing.imageUrl} alt={`${listing.crop} from ${listing.location}`} className="fc-match-card__image" fallbackLabel={listing.crop} fallbackIcon="agriculture" />
@@ -453,6 +405,7 @@ export const LandingPage: React.FC = () => {
                     <p>{listing.farmerName} · {listing.location}</p>
                     <strong>₹{listing.pricePerQtl.toLocaleString('en-IN')} <small>/ qtl</small></strong>
                     <div className="fc-match-card__reasons">{reasons.slice(0, 3).map((reason) => <span key={reason}>{reason}</span>)}</div>
+                    {limitations.length > 0 && <small className="fc-match-card__limitation">{limitations[0]}</small>}
                     <button type="button" onClick={() => navigate('/marketplace')}>
                       {isHindi ? 'उपज देखें' : 'View produce'} <MaterialIcon name="arrow_forward" />
                     </button>
@@ -463,13 +416,15 @@ export const LandingPage: React.FC = () => {
             </div>
           ) : (
             <div className="fc-request-matches">
-              {farmerRecommendations.map(({ request, score, reasons }) => (
+              {farmerRecommendations.map(({ request, score, reasons, limitations, availableQuantityQtl }) => (
                 <article className="fc-request-match" key={request.id}>
                   <span className="fc-request-match__icon"><MaterialIcon name="inventory_2" /></span>
                   <div className="fc-request-match__main">
                     <div><span className="fc-request-match__kicker">{isHindi ? 'खरीदार मांग' : 'BUYER REQUEST'}</span><h3>{request.crop}</h3></div>
                     <p>{request.buyerName} · {request.city}</p>
                     <div className="fc-match-card__reasons">{reasons.slice(0, 3).map((reason) => <span key={reason}>{reason}</span>)}</div>
+                    {availableQuantityQtl !== null && <small className="fc-request-match__availability">{isHindi ? `आपकी लिस्टिंग: ${availableQuantityQtl} क्विंटल` : `Your listed supply: ${availableQuantityQtl} qtl`}</small>}
+                    {limitations.length > 0 && <small className="fc-match-card__limitation">{limitations[0]}</small>}
                   </div>
                   <div className="fc-request-match__details">
                     <strong>₹{request.pricePerQtl.toLocaleString('en-IN')}<small> / qtl</small></strong>
